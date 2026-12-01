@@ -1,0 +1,5 @@
+image,p_pneumonia,threshold,prediction
+data/chest_xray/test/NORMAL/IM-0001-0001.jpeg,0.0002,0.9724,NORMAL
+data/chest_xray/test/NORMAL/NORMAL2-IM-0195-0001.jpeg,1.0,0.9724,PNEUMONIA
+data/chest_xray/test/PNEUMONIA/person100_bacteria_475.jpeg,1.0,0.9724,PNEUMONIA
+data/chest_xray/test/PNEUMONIA/person10_virus_35.jpeg,0.9981,0.9724,PNEUMONIA

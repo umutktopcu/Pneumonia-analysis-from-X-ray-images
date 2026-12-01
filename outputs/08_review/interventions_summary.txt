@@ -1,0 +1,22 @@
+Official test set, NORMAL images only, D13 threshold. 'called_pneumonia' = predicted PNEUMONIA (all are false alarms).
+
+                               n  median_orig  median_edit  called_pneumonia_orig  called_pneumonia_edit
+arm      run                                                                                            
+darken   densenet121_ft       18        0.829        0.860                     13                     15
+         efficientnet_b0_ft   18        0.998        0.996                     11                     12
+         resnet18_frozen      18        0.970        0.970                     16                     17
+         resnet18_ft          18        0.997        0.998                     16                     18
+         resnet18_ft_clahe    18        0.982        0.988                     13                     15
+         smallcnn_noweight    18        0.997        0.998                     16                     17
+erase_bg densenet121_ft       18        0.829        0.796                     13                     12
+         efficientnet_b0_ft   18        0.998        0.997                     11                     11
+         resnet18_frozen      18        0.970        0.957                     16                     16
+         resnet18_ft          18        0.997        0.987                     16                     12
+         resnet18_ft_clahe    18        0.982        0.943                     13                     11
+         smallcnn_noweight    18        0.997        0.997                     16                     16
+paste    densenet121_ft      216        0.058        0.068                     27                     29
+         efficientnet_b0_ft  216        0.073        0.091                     30                     34
+         resnet18_frozen     216        0.066        0.124                     39                     58
+         resnet18_ft         216        0.117        0.397                     24                     44
+         resnet18_ft_clahe   216        0.007        0.016                     21                     26
+         smallcnn_noweight   216        0.689        0.704                     51                     53

@@ -242,6 +242,87 @@ Files: `src/07_gradcam.py`, `src/07a_kv_labels.py`, `src/07b_kv_intervention.py`
   (missing normal examples from an acquisition subgroup; all models fail on the same images). The fix is data.
   Avoids another look at the test set.
 
+## Stage 8 - critical review (2026-11-28)
+Prompted by a self-critique of Stages 1-7. Scripts `src/08a`-`08f`, outputs `outputs/08_review/`.
+Everything in this stage that touches the test set is **exploratory**: it explains, it chooses nothing.
+
+- **8a KV audit (confirms Stage 7):** the KV detector threshold (0.47) was validated on test images only and
+  train NORMAL scores reach 0.459. Visual check of the 100 highest-scoring train/val NORMAL corners (scores
+  0.406-0.459, full detector region): **no KV text in any of them**; the scores come from rib / body edges.
+  "KV never occurs on train/val NORMAL images" stands.
+- **8b Interpolation (why not INTER_NEAREST):** fine-texture separability of the classes after squash to 224,
+  train sample 300+300: NEAREST 0.900, LINEAR 0.898, AREA 0.876; within-class Spearman of texture with
+  original height (NORMAL / PNEUMONIA): NEAREST 0.22 / 0.51, LINEAR 0.30 / 0.55, AREA 0.18 / 0.39. AREA leaks
+  least. NEAREST is the right choice for label maps (segmentation masks), not for intensity images.
+  **Our pipeline is close to scale-invariant:** pre-shrinking 122 large test NORMAL images to 942 px height
+  before the usual resize changes the 224x224 output by 0.11 grey levels on average (texture 0.0378 -> 0.0369,
+  class gap 0.0392 vs 0.0305). So the size information the CNNs pick up does not come from our resizing but
+  from the acquisition itself (field of view, sharpness, exposure); no resizing choice can remove it.
+  The planned "pre-shrink" intervention was dropped: it would be uninformative by construction.
+- **8c Extra metrics (test, D13 threshold):** Wilson 95 % intervals, e.g. ResNet-18 FT specificity
+  0.829 [0.776, 0.872]; the fine-tuned models' specificity intervals overlap almost completely.
+  Calibration: ECE on val 0.006-0.044, on test 0.064-0.225 (Brier val 0.006-0.039, test 0.065-0.189) -> the
+  val->test shift also breaks calibration; 67-87 % of test scores are < 0.05 or > 0.95 (over-confident).
+  Missed pneumonia is not concentrated in one subtype (e.g. ResNet-18 FT: bacterial 7/242, viral 2/148 missed).
+- **Stage 7b correction:** painting the KV box black also adds a black patch, and black patches alone raise
+  NORMAL scores (ResNet-18 FT controls: median 0.117 -> 0.348). "Erasing the text changes little" was
+  confounded. Re-tested in 8d (inpainting instead of a black box; pasting KV onto clean normals; darkening).
+
+- **8d Interventions (results; expectations were declared in the script docstring before running).**
+  Test NORMAL images, D13 threshold, counts = images called PNEUMONIA (false alarms), all flips one-directional.
+  | arm | n | ResNet-18 FT | ResNet-18 frozen | ResNet-18+CLAHE | DenseNet-121 | EfficientNet-B0 | SmallCNN |
+  |---|---|---|---|---|---|---|---|
+  | erase_bg (inpaint text on KV normals) | 18 | 16 -> 12 | 16 -> 16 | 13 -> 11 | 13 -> 12 | 11 -> 11 | 16 -> 16 |
+  | paste (KV text onto clean normals) | 216 | 24 -> 44 | 39 -> 58 | 21 -> 26 | 27 -> 29 | 30 -> 34 | 51 -> 53 |
+  | darken (KV normals to typical brightness) | 18 | 16 -> 18 | 16 -> 17 | 13 -> 15 | 13 -> 15 | 11 -> 12 | 16 -> 17 |
+  Reading against the declared expectations:
+  * Text: erasing it cleanly gives the same small change as the black box of 7b (ResNet-18 FT 16 -> 12 both
+    times), so the 7b confound did not hide a large effect. Pasting it makes the two **ResNet-18** models raise
+    20 / 19 extra false alarms (~9 % of clean normals; median score 0.117 -> 0.397 for ResNet-18 FT), the other
+    models 2-5. -> The text is a real but partial cue for ResNet-18 and nearly irrelevant for the others,
+    including the final model EfficientNet-B0 (D15: 30 -> 34). It cannot explain why 16 of 18 KV normals are called pneumonia.
+  * Brightness: darkening does not lower the calls (slightly raises them). The "brighter subgroup" part of the
+    Stage 7 hypothesis is not supported in this simple form (global linear scaling).
+  * Overall (third declared case): the shared errors on KV normals are not explained by the text or by global
+    brightness. Remaining candidates: other acquisition differences of that setting (field of view, sharpness,
+    processing) or label errors in those 18 images. Only a radiologist review or external data can decide.
+  * Practical consequence: burned-in text can raise a model's pneumonia score (strongly for ResNet-18,
+    slightly for the final model) -> a deployment risk.
+
+- 8f literature comparison (`src/08f_literature_comparison.py` → `outputs/08_review/literature_comparison.csv`):
+  the same models scored three ways. EfficientNet-B0: in-distribution val 0.991 accuracy (threshold 0.5) vs
+  official test 0.910 (val threshold). Best model + best threshold chosen ON test reaches only 0.939, so
+  test-tuning explains a few points, not the ~99 % reported after re-splitting the training folder; that number
+  corresponds to our validation accuracy. Report Section 7.1 / Table 7.1. Exploratory (D16).
+  Supporting reference: Vangala et al. (2026, arXiv:2609.37848) use the same protocol and also find a
+  train-pool → official-test distribution shift.
+
+## D15 - Final model: EfficientNet-B0 fine-tuned, sq224, D13 threshold (2026-12-01, revised)
+**Revision.** A first version of D15 (2026-11-28) named ResNet-18 FT, chosen from the top group of the paired
+bootstrap - a group identified on the TEST set. That is model selection on test, so it was withdrawn.
+The final model is the one the pre-declared validation rule (D12) selects: **EfficientNet-B0 FT** (first on val
+AUC 0.9996, val conflict-subset AUC 0.995, val loss 0.023; also the smallest model, ~4.0 M parameters).
+A new val-only rule that would pick ResNet-18 was deliberately NOT sought: designing it after seeing the test
+results would be test selection in disguise.
+**Test (reported once):** AUC 0.936 [0.912, 0.958], sensitivity 0.962 [0.938, 0.977], specificity 0.825
+[0.771, 0.868], accuracy 0.910 (FN 15, FP 41). Paired bootstrap vs the pixel-free size model: AUC +0.025
+[-0.002, 0.052] (not resolved; ResNet-18 FT: +0.060 [0.036, 0.083]); vs SmallCNN: not resolved. Its advantage
+is at the operating point (specificity 0.825 vs 0.423 for the size model at similar sensitivity) and on the
+shortcut-conflicting subset (0.759). ResNet-18 FT / DenseNet-121 / ResNet-18 + CLAHE are reported as
+comparison only. `src/predict.py` and the submission use EfficientNet-B0.
+
+## D16 - Reporting rule: confirmatory vs exploratory (2026-11-28)
+Confirmatory = planned before the test numbers were seen and chosen on val only: the Stage 5/6 benchmark
+table and the D13 operating point. Everything else on test (CLAHE hint, error overlap, Grad-CAM, KV,
+interventions, calibration, subtypes, seed spread) is labelled exploratory in the report.
+`train.py` now prints only val metrics; test results are written to file and read once at the end.
+
+### Declared before running (8d, 8e)
+- 8d interventions: see the docstring of `src/08d_interventions.py` for arms and expected outcomes.
+- 8e seeds: ResNet-18 FT, ResNet-18 FT + CLAHE, DenseNet-121 FT with seeds 1, 2 (+ the original 42), same
+  settings; ResNet-18 FT with a fixed 10-epoch budget (`--select last`), seeds 42, 1, 2. Outcome reported as
+  mean / SD / range; CLAHE decision and D15 do not change with it.
+
 ## Comparison with the literature (searched 2026-11-25)
 - Kermany et al. (2018), the dataset's original paper, reported ~92.8 % test accuracy on the official test set
   (as cited by arXiv:2601.00837). Our legitimately thresholded models (D13) reach 0.920–0.929 accuracy with test
